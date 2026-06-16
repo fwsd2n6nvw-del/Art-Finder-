@@ -1,2 +1,0 @@
-# Art-Finder-
-Art Finder 
