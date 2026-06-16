@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Artfinder v.005</title>
+<style>
+:root{--bg:#f7f4ee;--panel:#fffdfa;--ink:#1f1c18;--muted:#71685f;--line:#ded3c2;--gold:#9b7a2f;--good:#17633a;--warn:#8a6723}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:1180px;margin:auto;padding:28px 20px}
+header{display:flex;justify-content:space-between;gap:18px;align-items:flex-end;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:18px}
+h1{margin:0;font-size:32px;letter-spacing:-.04em}.sub{color:var(--muted);font-size:14px;margin-top:4px}
+.controls{display:grid;grid-template-columns:1.3fr .7fr auto auto;gap:10px;margin-bottom:14px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px}
+label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:800;margin-bottom:5px}
+select,button{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 11px;background:white;color:var(--ink);font:inherit;font-size:14px}
+button{cursor:pointer;font-weight:800}button.primary{background:var(--ink);color:white;border-color:var(--ink)}button:disabled{opacity:.5;cursor:wait}
+.status{color:var(--muted);font-size:13px;margin:8px 0 14px;min-height:18px}
+.table{overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px}
+table{width:100%;border-collapse:collapse;min-width:1050px}th,td{padding:11px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-size:13px}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);background:#fbf7ef}tr:last-child td{border-bottom:0}
+.badge{display:inline-block;padding:4px 8px;border-radius:999px;font-size:11px;font-weight:900;text-transform:uppercase}.Qualified{background:#e7f2ec;color:#17633a}.Review{background:#f4eddd;color:#8a6723}
+a{color:var(--gold);font-weight:800}.empty{text-align:center;padding:44px;color:var(--muted)}
+.small{font-size:12px;color:var(--muted);line-height:1.35}.topline{display:flex;gap:8px;flex-wrap:wrap}
+.pill{border:1px solid var(--line);border-radius:999px;padding:5px 9px;background:#fff;font-size:12px;color:var(--muted)}
+@media(max-width:850px){header{display:block}.controls{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <h1>Artfinder v.005</h1>
+    <div class="sub">Real-time search for qualified works from auction houses, galleries, and public listings.</div>
+  </div>
+  <div class="topline">
+    <span class="pill">Unique works only</span>
+    <span class="pill">Paper / canvas / drawings / paintings</span>
+  </div>
+</header>
+
+<section class="controls">
+  <div>
+    <label>Artist</label>
+    <select id="artist"></select>
+  </div>
+  <div>
+    <label>Search Depth</label>
+    <select id="scope">
+      <option value="broad">Fast</option>
+      <option value="strict">Deeper</option>
+    </select>
+  </div>
+  <div>
+    <label>Review Leads</label>
+    <select id="includeReview">
+      <option value="true">Include Review</option>
+      <option value="false">Qualified Only</option>
+    </select>
+  </div>
+  <div>
+    <label>&nbsp;</label>
+    <button class="primary" id="runBtn" onclick="runSearch()">Run Search</button>
+  </div>
+</section>
+
+<div class="status" id="status">Ready.</div>
+
+<div class="table">
+  <table>
+    <thead>
+      <tr>
+        <th>Status</th><th>Artist</th><th>Listing</th><th>Source</th><th>Medium</th><th>Price</th><th>Catalogue / Auth.</th><th>Action</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div id="empty" class="empty">No leads loaded yet. Choose an artist and click Run Search.</div>
+</div>
+</main>
+
+<script>
+let CONFIG={};
+
+async function init(){
+  CONFIG = await fetch('/api/config').then(r=>r.json());
+  const sel=document.getElementById('artist');
+  sel.innerHTML='';
+  sel.add(new Option('Default Focus Artists', '__DEFAULT__'));
+  sel.add(new Option('Top 250 Artists', '__TOP250__'));
+  sel.add(new Option('──────────', '', true, true)); sel.options[2].disabled=true;
+  [...CONFIG.default_focus_artists, ...CONFIG.top_250_artists.filter(a=>!CONFIG.default_focus_artists.includes(a))].forEach(a=>sel.add(new Option(a,a)));
+  loadSaved();
+}
+
+async function loadSaved(){
+  const data = await fetch('/api/leads').then(r=>r.json()).catch(()=>[]);
+  render(data);
+}
+
+async function runSearch(){
+  const btn=document.getElementById('runBtn');
+  const artist=document.getElementById('artist').value;
+  const scope=document.getElementById('scope').value;
+  const include_review=document.getElementById('includeReview').value==='true';
+  btn.disabled=true;
+  document.getElementById('status').textContent='Searching live listings. This can take a minute...';
+  try{
+    const res=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({artist,scope,include_review})});
+    const out=await res.json();
+    if(!res.ok) throw new Error(out.error || 'Search failed');
+    document.getElementById('status').textContent=`Search complete. ${out.count} new qualified/review lead(s) returned.`;
+    render(out.leads);
+  }catch(e){
+    document.getElementById('status').textContent=e.message;
+  }finally{
+    btn.disabled=false;
+  }
+}
+
+function render(data){
+  const rows=document.getElementById('rows');
+  rows.innerHTML='';
+  document.getElementById('empty').style.display=data.length?'none':'block';
+  data.forEach(l=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`
+      <td><span class="badge ${esc(l.status)}">${esc(l.status)}</span><br><span class="small">${esc(l.reason||'')}</span></td>
+      <td><b>${esc(l.artist)}</b></td>
+      <td><b>${esc(l.title||'Untitled')}</b><br>${l.url?`<a href="${escAttr(l.url)}" target="_blank">Open listing</a>`:''}<br><span class="small">${esc(l.snippet||'')}</span></td>
+      <td>${esc(l.source||'')}</td>
+      <td>${esc(l.medium_signal||'')}</td>
+      <td>${esc(l.price_signal||'')}</td>
+      <td>${esc(l.catalog_reference||'')}</td>
+      <td>${esc(l.recommended_action||'')}</td>
+    `;
+    rows.appendChild(tr);
+  });
+}
+function esc(s){return String(s||'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
+function escAttr(s){return esc(s).replace(/"/g,'&quot;')}
+init();
+</script>
+</body>
+</html>
